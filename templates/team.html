@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}团队协作{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>👥 团队协作</h1>
+  <div class="topbar-actions">
+    <button class="btn btn-primary btn-sm" onclick="createSpace()">+ 创建空间</button>
+  </div>
+</div>
+<div class="content">
+  <div class="grid-3">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🚀 协作空间</div>
+      </div>
+      <div id="spacesList" style="display:flex;flex-direction:column;gap:8px"></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">👤 成员管理</div>
+        <button class="btn btn-primary btn-sm" onclick="addMember()">+ 添加成员</button>
+      </div>
+      <div id="membersList"></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📋 活动日志</div>
+      </div>
+      <div id="activitiesList" style="height:400px;overflow-y:auto"></div>
+    </div>
+  </div>
+  
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">📊 空间统计</div>
+    </div>
+    <div id="spaceStats"></div>
+  </div>
+</div>
+
+<div id="spaceModal" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px;width:400px;z-index:10000">
+  <h3 style="margin-bottom:16px">创建协作空间</h3>
+  <div class="form-group"><label>空间名称</label><input type="text" id="spaceName" class="form-control"></div>
+  <div class="form-group"><label>描述</label><textarea id="spaceDesc" class="form-control"></textarea></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+    <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+    <button class="btn btn-primary" onclick="confirmCreateSpace()">创建</button>
+  </div>
+</div>
+
+<div id="memberModal" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px;width:400px;z-index:10000">
+  <h3 style="margin-bottom:16px">添加成员</h3>
+  <div class="form-group"><label>姓名</label><input type="text" id="memberName" class="form-control"></div>
+  <div class="form-group"><label>邮箱</label><input type="text" id="memberEmail" class="form-control"></div>
+  <div class="form-group"><label>角色</label>
+    <select id="memberRole" class="form-control">
+      {% for rid, role in roles.items() %}<option value="{{rid}}">{{role.name}}</option>{% endfor %}
+    </select>
+  </div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+    <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+    <button class="btn btn-primary" onclick="confirmAddMember()">添加</button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let currentSpaceId = null;
+
+function showModal(id) { document.getElementById(id).style.display = 'block'; }
+function closeModal() { document.querySelectorAll('[id$="Modal"]').forEach(el => el.style.display = 'none'); }
+
+async function loadSpaces() {
+  const r = await api('/api/team/spaces');
+  if (!r.success) return;
+  const list = document.getElementById('spacesList');
+  list.innerHTML = r.data.map(s => `
+    <div onclick="selectSpace('${s.space_id}')" style="padding:12px;background:${currentSpaceId===s.space_id?'var(--card2)':'transparent'};border-radius:8px;cursor:pointer;border-left:3px solid ${currentSpaceId===s.space_id?'var(--accent)':'transparent'}">
+      <div style="font-weight:600">${s.name}</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">${s.member_count} 成员</div>
+    </div>
+  `).join('');
+}
+
+async function selectSpace(id) {
+  currentSpaceId = id;
+  loadSpaces();
+  loadMembers(id);
+  loadActivities(id);
+  loadSpaceStats(id);
+}
+
+async function createSpace() { showModal('spaceModal'); }
+
+async function confirmCreateSpace() {
+  const name = document.getElementById('spaceName').value;
+  const desc = document.getElementById('spaceDesc').value;
+  const r = await api('/api/team/spaces', 'POST', {name, description: desc});
+  if (r.success) {
+    toast('空间创建成功', 'success');
+    closeModal();
+    document.getElementById('spaceName').value = '';
+    document.getElementById('spaceDesc').value = '';
+    loadSpaces();
+  } else {
+    toast(r.error, 'error');
+  }
+}
+
+async function loadMembers(spaceId) {
+  const r = await api(`/api/team/spaces/${spaceId}/members`);
+  if (!r.success) return;
+  const list = document.getElementById('membersList');
+  list.innerHTML = `<table><thead><tr><th>姓名</th><th>邮箱</th><th>角色</th><th>操作</th></tr></thead><tbody>${
+    r.data.map(m => `<tr><td>${m.name}</td><td style="color:var(--muted);font-size:12px">${m.email}</td><td>${setRoleBadge(m.role)}</td><td><button class="btn btn-danger btn-sm" onclick="removeMember('${spaceId}','${m.user_id}')">删除</button></td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+function setRoleBadge(role) {
+  const colors = {admin: 'red', editor: 'blue', contributor: 'green', viewer: 'orange'};
+  const names = {admin: '管理员', editor: '编辑', contributor: '贡献者', viewer: '查看者'};
+  return `<span class="badge badge-${colors[role]}">${names[role]}</span>`;
+}
+
+async function addMember() { showModal('memberModal'); }
+
+async function confirmAddMember() {
+  if (!currentSpaceId) { toast('请先选择空间', 'error'); return; }
+  const name = document.getElementById('memberName').value;
+  const email = document.getElementById('memberEmail').value;
+  const role = document.getElementById('memberRole').value;
+  const r = await api(`/api/team/spaces/${currentSpaceId}/members`, 'POST', {name, email, role});
+  if (r.success) {
+    toast('成员添加成功', 'success');
+    closeModal();
+    document.getElementById('memberName').value = '';
+    document.getElementById('memberEmail').value = '';
+    loadMembers(currentSpaceId);
+  } else {
+    toast(r.error, 'error');
+  }
+}
+
+async function removeMember(spaceId, userId) {
+  if (!confirm('确定删除该成员？')) return;
+  const r = await api(`/api/team/spaces/${spaceId}/members/${userId}`, 'DELETE');
+  if (r.success) {
+    toast('成员已删除', 'success');
+    loadMembers(spaceId);
+  }
+}
+
+async function loadActivities(spaceId) {
+  const r = await api(`/api/team/spaces/${spaceId}/activities`);
+  if (!r.success) return;
+  const list = document.getElementById('activitiesList');
+  list.innerHTML = r.data.map(a => `
+    <div style="padding:8px;border-bottom:1px solid var(--border);font-size:12px">
+      <span style="color:var(--accent)">${a.timestamp}</span>
+      <span style="margin-left:8px">${getActionText(a.action, a.details)}</span>
+    </div>
+  `).join('');
+}
+
+function getActionText(action, details) {
+  const map = {
+    space_created: `创建了空间 "${details.name}"`,
+    member_added: `添加了成员 "${details.name}" (${details.role})`,
+    member_removed: `移除了成员 "${details.name}"`,
+    role_updated: `将 "${details.old_role}" 升级为 "${details.new_role}"`,
+  };
+  return map[action] || action;
+}
+
+async function loadSpaceStats(spaceId) {
+  const r = await api(`/api/team/spaces/${spaceId}/stats`);
+  if (!r.success) return;
+  const stats = document.getElementById('spaceStats');
+  stats.innerHTML = `<div class="grid-4">${
+    Object.entries(r.data.role_distribution).map(([role, count]) => `
+      <div class="stat-card" style="--accent-line:var(--${{admin:'red',editor:'blue',contributor:'green',viewer:'orange'}[role]})">
+        <div class="stat-value">${count}</div>
+        <div class="stat-label">${{admin:'管理员',editor:'编辑',contributor:'贡献者',viewer:'查看者'}[role]}</div>
+      </div>
+    `).join('')
+  }</div>`;
+}
+
+loadSpaces();
+</script>
+{% endblock %}

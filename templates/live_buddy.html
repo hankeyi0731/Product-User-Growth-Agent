@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}数字人直播伴侣{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>🎙️ 数字人直播伴侣</h1>
+  <div class="topbar-actions">
+    <button class="btn btn-secondary btn-sm" onclick="generateIntro()">生成开场</button>
+    <button class="btn btn-secondary btn-sm" onclick="generateScript()">产品讲解</button>
+  </div>
+</div>
+<div class="content">
+  <div class="grid-3">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🎤 音色选择</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        {% for vid, voice in voices.items() %}
+        <button onclick="setVoice('{{vid}}')" class="btn btn-secondary" style="justify-content:flex-start;padding:10px">
+          <span>{{voice.name}}</span>
+          <span style="font-size:11px;color:var(--muted);margin-left:auto">{{voice.style}}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">😀 情绪模式</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        {% for eid, emotion in emotions.items() %}
+        <button onclick="setEmotion('{{eid}}')" class="btn btn-secondary" style="justify-content:space-between">
+          <span>{{emotion.name}}</span>
+          <span style="font-size:11px;color:var(--muted)">{{emotion.description}}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📊 当前状态</div>
+      </div>
+      <div id="liveStatus" style="font-size:13px;line-height:1.8">
+        <div>音色：<span id="currentVoice">冰糖</span></div>
+        <div>情绪：<span id="currentEmotion">平静</span></div>
+        <div>对话次数：<span id="chatCount">0</span></div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">💬 互动对话</div>
+      </div>
+      <div id="chatHistory" style="height:300px;overflow-y:auto;margin-bottom:12px;padding:8px;background:var(--card2);border-radius:8px"></div>
+      <div style="display:flex;gap:8px">
+        <input type="text" id="chatInput" placeholder="输入用户问题..." class="form-control" style="flex:1">
+        <button class="btn btn-primary" onclick="sendChat()">发送</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📝 生成脚本</div>
+      </div>
+      <div id="scriptOutput" style="height:420px;overflow-y:auto;padding:12px;background:var(--card2);border-radius:8px;font-size:13px;line-height:1.6;white-space:pre-wrap"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const chatHistory = document.getElementById('chatHistory');
+const chatInput = document.getElementById('chatInput');
+
+async function setVoice(vid) {
+  const r = await api('/api/live-buddy/set-voice', 'POST', {voice_id: vid});
+  if (r.success) document.getElementById('currentVoice').textContent = r.voice.name;
+}
+
+async function setEmotion(eid) {
+  const r = await api('/api/live-buddy/set-emotion', 'POST', {emotion_id: eid});
+  if (r.success) document.getElementById('currentEmotion').textContent = r.emotion.name;
+}
+
+async function sendChat() {
+  const msg = chatInput.value.trim();
+  if (!msg) return;
+  
+  chatHistory.innerHTML += `<div style="margin-bottom:8px"><strong style="color:var(--accent2)">用户：</strong>${msg}</div>`;
+  chatInput.value = '';
+  chatHistory.scrollTop = chatHistory.scrollHeight;
+  
+  const r = await api('/api/live-buddy/chat', 'POST', {message: msg});
+  if (r.success) {
+    const d = r.data;
+    chatHistory.innerHTML += `<div style="margin-bottom:8px"><strong style="color:var(--green)">助手：</strong>${d.response}</div>`;
+    if (d.is_repeated) chatHistory.innerHTML += `<div style="color:var(--orange);font-size:11px;margin-bottom:8px">⚠️ 检测到重复回复</div>`;
+    document.getElementById('chatCount').textContent = d.conversation_count;
+  } else {
+    chatHistory.innerHTML += `<div style="color:var(--red);font-size:12px">❌ ${r.error}</div>`;
+  }
+  chatHistory.scrollTop = chatHistory.scrollHeight;
+}
+
+async function generateIntro() {
+  const r = await api('/api/live-buddy/intro');
+  if (r.success) {
+    const d = r.data;
+    document.getElementById('scriptOutput').innerHTML = `<strong style="color:var(--accent)">🎬 直播开场</strong><br><br>${d.intro}`;
+  } else {
+    toast(r.error, 'error');
+  }
+}
+
+async function generateScript() {
+  const r = await api('/api/live-buddy/script');
+  if (r.success) {
+    const d = r.data;
+    document.getElementById('scriptOutput').innerHTML = `<strong style="color:var(--accent)">📋 产品讲解脚本</strong><br><br>${d.script}`;
+  } else {
+    toast(r.error, 'error');
+  }
+}
+
+chatInput.addEventListener('keydown', e => { if(e.key==='Enter') sendChat(); });
+</script>
+{% endblock %}

@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}数据分析{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>📈 数据分析</h1>
+  <div class="topbar-actions">
+    <button class="btn btn-secondary btn-sm" onclick="loadOverview()">刷新数据</button>
+    <button class="btn btn-secondary btn-sm" onclick="exportData()">导出数据</button>
+  </div>
+</div>
+<div class="content">
+  <div class="grid-4">
+    <div class="stat-card" style="--accent-line:var(--accent)">
+      <div class="stat-value" id="totalViews">0</div>
+      <div class="stat-label">总浏览量</div>
+      <div class="stat-icon">👁️</div>
+    </div>
+    <div class="stat-card" style="--accent-line:var(--green)">
+      <div class="stat-value" id="totalLikes">0</div>
+      <div class="stat-label">总点赞数</div>
+      <div class="stat-icon">❤️</div>
+    </div>
+    <div class="stat-card" style="--accent-line:var(--accent2)">
+      <div class="stat-value" id="totalComments">0</div>
+      <div class="stat-label">总评论数</div>
+      <div class="stat-icon">💬</div>
+    </div>
+    <div class="stat-card" style="--accent-line:var(--orange)">
+      <div class="stat-value" id="engagementRate">0%</div>
+      <div class="stat-label">互动率</div>
+      <div class="stat-icon">📊</div>
+    </div>
+  </div>
+  
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📅 趋势数据</div>
+        <select onchange="loadTrend(this.value)" class="form-control" style="width:auto;padding:5px 10px;font-size:12px">
+          <option value="7">近7天</option>
+          <option value="14">近14天</option>
+          <option value="30">近30天</option>
+        </select>
+      </div>
+      <div id="trendChart" style="height:300px"></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🎯 互动指标</div>
+      </div>
+      <div id="engagementMetrics" style="display:grid;grid-template-columns:1fr 1fr;gap:16px"></div>
+    </div>
+  </div>
+  
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📱 平台分布</div>
+      </div>
+      <div id="platformStats"></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🏆 热门内容</div>
+      </div>
+      <div id="topContent"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadOverview() {
+  const r = await api('/api/analytics/overview');
+  if (!r.success) return;
+  const d = r.data;
+  document.getElementById('totalViews').textContent = d.total_views.toLocaleString();
+  document.getElementById('totalLikes').textContent = d.total_likes.toLocaleString();
+  document.getElementById('totalComments').textContent = d.total_comments.toLocaleString();
+  document.getElementById('engagementRate').textContent = d.engagement_rate + '%';
+}
+
+async function loadTrend(days) {
+  const r = await api(`/api/analytics/trend?days=${days}`);
+  if (!r.success) return;
+  const d = r.data;
+  
+  const maxVal = Math.max(...d.views, ...d.likes, ...d.comments, ...d.shares) || 1;
+  
+  const html = `<div style="display:flex;flex-direction:column;gap:8px;height:100%">
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;flex:1;gap:4px;padding:8px 0">
+      ${d.labels.map((date, i) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:1px;height:180px;width:100%">
+          <div style="width:100%;height:${(d.views[i]/maxVal)*100}%;background:var(--accent);border-radius:4px 4px 0 0;opacity:.8"></div>
+          <div style="width:70%;height:${(d.likes[i]/maxVal)*100}%;background:var(--green);border-radius:4px 4px 0 0;opacity:.8"></div>
+          <div style="width:40%;height:${(d.comments[i]/maxVal)*100}%;background:var(--accent2);border-radius:4px 4px 0 0;opacity:.8"></div>
+        </div>
+        <div style="font-size:10px;color:var(--muted)">${date.slice(5)}</div>
+      </div>`).join('')}
+    </div>
+    <div style="display:flex;gap:16px;justify-content:center;font-size:12px">
+      <div style="display:flex;align-items:center;gap:6px"><div style="width:12px;height:4px;background:var(--accent)"></div>浏览</div>
+      <div style="display:flex;align-items:center;gap:6px"><div style="width:12px;height:4px;background:var(--green)"></div>点赞</div>
+      <div style="display:flex;align-items:center;gap:6px"><div style="width:12px;height:4px;background:var(--accent2)"></div>评论</div>
+    </div>
+  </div>`;
+  document.getElementById('trendChart').innerHTML = html;
+}
+
+async function loadEngagement() {
+  const r = await api('/api/analytics/engagement');
+  if (!r.success) return;
+  const d = r.data;
+  document.getElementById('engagementMetrics').innerHTML = `
+    <div style="padding:12px;background:var(--card2);border-radius:8px">
+      <div style="font-size:24px;font-weight:700;color:var(--green)">${d.like_rate}%</div>
+      <div style="font-size:12px;color:var(--muted)">点赞率</div>
+    </div>
+    <div style="padding:12px;background:var(--card2);border-radius:8px">
+      <div style="font-size:24px;font-weight:700;color:var(--accent2)">${d.comment_rate}%</div>
+      <div style="font-size:12px;color:var(--muted)">评论率</div>
+    </div>
+    <div style="padding:12px;background:var(--card2);border-radius:8px">
+      <div style="font-size:24px;font-weight:700;color:var(--orange)">${d.share_rate}%</div>
+      <div style="font-size:12px;color:var(--muted)">分享率</div>
+    </div>
+    <div style="padding:12px;background:var(--card2);border-radius:8px">
+      <div style="font-size:24px;font-weight:700;color:var(--accent)">${d.total_engagement_rate}%</div>
+      <div style="font-size:12px;color:var(--muted)">总互动率</div>
+    </div>
+  `;
+}
+
+async function loadPlatformStats() {
+  const r = await api('/api/analytics/platforms');
+  if (!r.success) return;
+  const d = r.data;
+  const totalViews = Object.values(d).reduce((sum, p) => sum + p.views, 0) || 1;
+  
+  document.getElementById('platformStats').innerHTML = Object.entries(d).map(([name, stats]) => `
+    <div style="padding:12px;border-bottom:1px solid var(--border)">
+      <div style="display:flex;justify-content:space-between;margin-bottom:8px">
+        <span>${name}</span>
+        <span style="color:var(--accent)">${stats.views.toLocaleString()}</span>
+      </div>
+      <div style="height:6px;background:var(--card2);border-radius:3px;overflow:hidden">
+        <div style="width:${(stats.views/totalViews)*100}%;height:100%;background:var(--accent);border-radius:3px"></div>
+      </div>
+      <div style="display:flex;gap:16px;margin-top:8px;font-size:11px;color:var(--muted)">
+        <span>❤️ ${stats.likes}</span>
+        <span>💬 ${stats.comments}</span>
+        <span>🔗 ${stats.shares}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function loadTopContent() {
+  const r = await api('/api/analytics/top-content');
+  if (!r.success) return;
+  document.getElementById('topContent').innerHTML = `<table><thead><tr><th>内容ID</th><th>浏览量</th><th>互动率</th><th>点赞</th><th>评论</th></tr></thead><tbody>${
+    r.data.map(c => `<tr><td>${c.content_id}</td><td>${c.views.toLocaleString()}</td><td>${c.engagement_rate}%</td><td>${c.likes}</td><td>${c.comments}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+async function exportData() {
+  const r = await api('/api/analytics/export');
+  if (!r.success) return;
+  const blob = new Blob([JSON.stringify(r.data, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `analytics_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+}
+
+loadOverview();
+loadTrend(7);
+loadEngagement();
+loadPlatformStats();
+loadTopContent();
+</script>
+{% endblock %}

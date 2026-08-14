@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Agent智能体 - 产品用户增长{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>🤖 Agent智能体</h1>
+  <div class="topbar-actions">
+    <a href="/agent/settings" class="btn btn-secondary btn-sm">⚙️ 配置</a>
+  </div>
+</div>
+<div class="content">
+  <!-- 任务输入区 -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">🎯 任务输入</div>
+    </div>
+    <div class="form-group">
+      <label>任务目标（自然语言描述你想让Agent做什么）</label>
+      <textarea id="goalInput" class="form-control" rows="3" placeholder="例如：帮解铃契做一次小红书推广，基于今日热点生成文案并自评"></textarea>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>目标产品（可选，留空让Agent自行判断）</label>
+        <select id="productSelect" class="form-control">
+          <option value="">自动判断</option>
+          {% for pid, p in products.items() %}
+          <option value="{{ pid }}">{{ p.name }} - {{ p.tagline }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>目标平台（可多选）</label>
+        <select id="platformSelect" class="form-control" multiple style="min-height:38px">
+          <option value="xiaohongshu">小红书</option>
+          <option value="douyin">抖音</option>
+          <option value="weibo">微博</option>
+          <option value="zhihu">知乎</option>
+          <option value="wechat_mp">微信公众号</option>
+        </select>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-primary" id="btnRunAgent" onclick="runAgent()">🚀 启动Agent</button>
+      <button class="btn btn-secondary" id="btnClear" onclick="clearChat()">清空对话</button>
+    </div>
+  </div>
+
+  <!-- Agent思考过程展示区 -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">💬 Agent执行过程</div>
+      <span id="agentStatus" class="badge badge-blue">空闲</span>
+    </div>
+    <div id="chatArea" style="max-height:600px;overflow-y:auto;display:flex;flex-direction:column;gap:12px">
+      <div style="text-align:center;color:var(--muted);padding:40px 0">
+        <div style="font-size:48px;opacity:.3">🤖</div>
+        <p style="margin-top:12px">输入任务目标后点击「启动Agent」</p>
+        <p style="font-size:12px;margin-top:4px">Agent将自主完成：热点抓取→产品匹配→评分→文案生成→自评→优化→发布</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 合规声明 -->
+  <div class="card" style="border-color:var(--orange)">
+    <div style="font-size:12px;color:var(--muted);line-height:1.8">
+      <strong>⚠️ 合规边界声明（参赛手册9.3要求）：</strong><br>
+      · 涉及金融/理财内容时，Agent会在文案末尾附加"本内容不构成投资建议或法律意见，仅供参考"<br>
+      · 涉及心理健康内容时，Agent会附加"如有需要请寻求专业心理咨询师帮助"<br>
+      · 本系统不替代专业机构、教师、金融机构或主管部门的最终判断<br>
+      · 所有内容须遵守各平台发布规范
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// 添加消息到聊天区域
+function addMessage(type, content, toolCalls) {
+  const chatArea = document.getElementById('chatArea');
+  // 清除占位符
+  if (chatArea.querySelector('div[style*="text-align:center"]')) chatArea.innerHTML = '';
+
+  const msgDiv = document.createElement('div');
+  msgDiv.style.cssText = 'padding:14px 16px;border-radius:10px;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-all';
+
+  if (type === 'HumanMessage') {
+    msgDiv.style.background = 'rgba(0,229,255,.08)';
+    msgDiv.style.borderLeft = '3px solid var(--accent2)';
+    msgDiv.innerHTML = '<strong style="color:var(--accent2)">👤 用户</strong>\n' + escapeHtml(content);
+  } else if (type === 'AIMessage') {
+    msgDiv.style.background = 'rgba(124,77,255,.08)';
+    msgDiv.style.borderLeft = '3px solid var(--accent)';
+    let toolHtml = '';
+    if (toolCalls && toolCalls.length > 0) {
+      toolHtml = '\n<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(124,77,255,.2)">';
+      toolCalls.forEach(tc => {
+        toolHtml += `<div style="font-size:12px;color:var(--accent2)">🔧 调用工具: ${tc.name}(${JSON.stringify(tc.args).substring(0,200)})</div>`;
+      });
+      toolHtml += '</div>';
+    }
+    msgDiv.innerHTML = '<strong style="color:var(--accent)">🤖 Agent</strong>' + (content ? '\n' + escapeHtml(content) : '\n<i style="color:var(--muted)">思考中...</i>') + toolHtml;
+  } else if (type === 'ToolMessage') {
+    msgDiv.style.background = 'rgba(0,230,118,.06)';
+    msgDiv.style.borderLeft = '3px solid var(--green)';
+    msgDiv.style.fontSize = '12px';
+    const truncated = content.length > 500 ? content.substring(0, 500) + '...' : content;
+    msgDiv.innerHTML = '<strong style="color:var(--green)">📋 工具结果</strong>\n' + escapeHtml(truncated);
+  } else {
+    msgDiv.style.background = 'var(--card2)';
+    msgDiv.innerHTML = '<strong>' + type + '</strong>\n' + escapeHtml(content);
+  }
+  chatArea.appendChild(msgDiv);
+  chatArea.scrollTop = chatArea.scrollHeight;
+}
+
+// HTML转义
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// 启动Agent（流式模式）
+async function runAgent() {
+  const goal = document.getElementById('goalInput').value.trim();
+  if (!goal) { toast('请输入任务目标', 'error'); return; }
+
+  const productId = document.getElementById('productSelect').value;
+  const platformSelect = document.getElementById('platformSelect');
+  const platformIds = Array.from(platformSelect.selectedOptions).map(o => o.value);
+
+  const btn = document.getElementById('btnRunAgent');
+  btn.disabled = true; btn.innerHTML = '<span class="loading"></span> 执行中...';
+  document.getElementById('agentStatus').textContent = '运行中';
+  document.getElementById('agentStatus').className = 'badge badge-orange';
+
+  // 添加用户消息
+  addMessage('HumanMessage', goal, null);
+
+  try {
+    // 使用SSE流式接口
+    const response = await fetch('/api/agent/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal, product_id: productId, platform_ids: platformIds })
+    });
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = JSON.parse(line.substring(6));
+        if (data.done) {
+          document.getElementById('agentStatus').textContent = '完成';
+          document.getElementById('agentStatus').className = 'badge badge-green';
+        } else if (data.error) {
+          addMessage('SystemMessage', '❌ 错误: ' + data.error, null);
+          document.getElementById('agentStatus').textContent = '错误';
+          document.getElementById('agentStatus').className = 'badge badge-red';
+        } else {
+          addMessage(data.type, data.content, data.tool_calls);
+        }
+      }
+    }
+  } catch (e) {
+    addMessage('SystemMessage', '❌ 网络错误: ' + e.message, null);
+    document.getElementById('agentStatus').textContent = '错误';
+    document.getElementById('agentStatus').className = 'badge badge-red';
+  } finally {
+    btn.disabled = false; btn.innerHTML = '🚀 启动Agent';
+  }
+}
+
+// 清空对话
+function clearChat() {
+  document.getElementById('chatArea').innerHTML = `
+    <div style="text-align:center;color:var(--muted);padding:40px 0">
+      <div style="font-size:48px;opacity:.3">🤖</div>
+      <p style="margin-top:12px">输入任务目标后点击「启动Agent」</p>
+    </div>`;
+  document.getElementById('agentStatus').textContent = '空闲';
+  document.getElementById('agentStatus').className = 'badge badge-blue';
+}
+</script>
+{% endblock %}

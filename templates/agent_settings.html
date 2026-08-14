@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}Agent设置 - 产品用户增长{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>⚙️ Agent设置</h1>
+  <div class="topbar-actions">
+    <a href="/agent" class="btn btn-secondary btn-sm">← 返回Agent</a>
+  </div>
+</div>
+<div class="content">
+  <!-- API配置区 -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">🔑 API配置</div>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>API Key（当前: {{ config.api_key_masked }}）</label>
+        <input type="password" id="apiKeyInput" class="form-control" placeholder="输入新的API Key（留空不修改）">
+      </div>
+      <div class="form-group">
+        <label>模型名称（当前: {{ config.model }}）</label>
+        <input type="text" id="modelInput" class="form-control" value="{{ config.model }}" placeholder="如 qwen3.5-ocr, qwen-plus, qwen-max">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>OpenAI兼容端点</label>
+        <input type="text" id="baseUrlInput" class="form-control" value="{{ config.base_url }}">
+      </div>
+      <div class="form-group">
+        <label>Anthropic兼容端点</label>
+        <input type="text" id="anthropicUrlInput" class="form-control" value="{{ config.anthropic_url }}">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>温度（0-1，越高越有创意）</label>
+        <input type="number" id="tempInput" class="form-control" value="{{ config.temperature }}" min="0" max="1" step="0.1">
+      </div>
+      <div class="form-group" style="display:flex;align-items:flex-end">
+        <button class="btn btn-primary" onclick="saveApiConfig()">💾 保存配置</button>
+      </div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-top:8px">
+      配置说明：API Key留空则使用.env中的DASHSCOPE_API_KEY。模型需支持function calling才能使用Agent工具调用。
+    </div>
+  </div>
+
+  <!-- 产品管理区 -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">📦 产品管理（共{{ config.product_count }}个产品）</div>
+      <button class="btn btn-primary btn-sm" onclick="showAddProduct()">+ 添加产品</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>产品名</th><th>标语</th><th>目标用户</th><th>操作</th></tr>
+        </thead>
+        <tbody id="productTable">
+          {% for pid, p in products.items() %}
+          <tr>
+            <td><code>{{ pid }}</code></td>
+            <td>{{ p.name }}</td>
+            <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis">{{ p.tagline }}</td>
+            <td>{{ p.target_audience }}</td>
+            <td>
+              <button class="btn btn-secondary btn-sm" onclick="editProduct('{{ pid }}')">编辑</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteProduct('{{ pid }}')">删除</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 添加/编辑产品弹窗 -->
+  <div id="productModal" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;align-items:center;justify-content:center">
+    <div style="background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px;width:600px;max-height:80vh;overflow-y:auto">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h3 id="modalTitle" style="font-size:16px">添加产品</h3>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal()">✕</button>
+      </div>
+      <input type="hidden" id="editPid">
+      <div class="grid-2">
+        <div class="form-group">
+          <label>产品ID（英文，如myapp）</label>
+          <input type="text" id="pidInput" class="form-control" placeholder="myapp">
+        </div>
+        <div class="form-group">
+          <label>产品名称</label>
+          <input type="text" id="nameInput" class="form-control" placeholder="我的App">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>标语/核心价值</label>
+        <input type="text" id="taglineInput" class="form-control" placeholder="一句话描述产品价值">
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label>目标用户</label>
+          <input type="text" id="audienceInput" class="form-control" placeholder="如18-35岁年轻人">
+        </div>
+        <div class="form-group">
+          <label>价格</label>
+          <input type="text" id="priceInput" class="form-control" placeholder="如免费/29元月">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>核心功能（逗号分隔）</label>
+        <input type="text" id="featuresInput" class="form-control" placeholder="功能1,功能2,功能3">
+      </div>
+      <div class="form-group">
+        <label>用户痛点（逗号分隔）</label>
+        <input type="text" id="painsInput" class="form-control" placeholder="痛点1,痛点2">
+      </div>
+      <div class="form-group">
+        <label>关键词（逗号分隔，用于热点匹配）</label>
+        <input type="text" id="keywordsInput" class="form-control" placeholder="关键词1,关键词2,关键词3">
+      </div>
+      <div style="display:flex;gap:8px;margin-top:16px">
+        <button class="btn btn-primary" onclick="saveProduct()">💾 保存</button>
+        <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// 保存API配置
+async function saveApiConfig() {
+  const apiKey = document.getElementById('apiKeyInput').value.trim();
+  const model = document.getElementById('modelInput').value.trim();
+  const baseUrl = document.getElementById('baseUrlInput').value.trim();
+  const anthropicUrl = document.getElementById('anthropicUrlInput').value.trim();
+  const temperature = parseFloat(document.getElementById('tempInput').value);
+  const r = await api('/api/agent/config', 'POST', {
+    api_key: apiKey || null, model, base_url: baseUrl, anthropic_url: anthropicUrl, temperature
+  });
+  if (r.success) { toast('配置已保存', 'success'); setTimeout(() => location.reload(), 1000); }
+  else { toast(r.error || '保存失败', 'error'); }
+}
+
+// 显示添加产品弹窗
+function showAddProduct() {
+  document.getElementById('modalTitle').textContent = '添加产品';
+  document.getElementById('editPid').value = '';
+  document.getElementById('pidInput').disabled = false;
+  ['pidInput','nameInput','taglineInput','audienceInput','priceInput','featuresInput','painsInput','keywordsInput']
+    .forEach(id => document.getElementById(id).value = '');
+  document.getElementById('productModal').style.display = 'flex';
+}
+
+// 编辑产品
+async function editProduct(pid) {
+  const r = await api('/api/agent/products');
+  if (!r.success) return;
+  const p = r.data[pid];
+  if (!p) return;
+  document.getElementById('modalTitle').textContent = '编辑产品: ' + p.name;
+  document.getElementById('editPid').value = pid;
+  document.getElementById('pidInput').value = pid;
+  document.getElementById('pidInput').disabled = true;
+  document.getElementById('nameInput').value = p.name || '';
+  document.getElementById('taglineInput').value = p.tagline || p.core_value || '';
+  document.getElementById('audienceInput').value = p.target_audience || p.target || '';
+  document.getElementById('priceInput').value = p.price || '';
+  document.getElementById('featuresInput').value = (p.features || []).join(',');
+  document.getElementById('painsInput').value = (p.pain_points || []).join(',');
+  document.getElementById('keywordsInput').value = (p.keywords || []).join(',');
+  document.getElementById('productModal').style.display = 'flex';
+}
+
+// 保存产品
+async function saveProduct() {
+  const editPid = document.getElementById('editPid').value;
+  const pid = document.getElementById('pidInput').value.trim();
+  const name = document.getElementById('nameInput').value.trim();
+  if (!pid || !name) { toast('产品ID和名称不能为空', 'error'); return; }
+  const productInfo = {
+    name,
+    tagline: document.getElementById('taglineInput').value.trim(),
+    core_value: document.getElementById('taglineInput').value.trim(),
+    target_audience: document.getElementById('audienceInput').value.trim(),
+    target: document.getElementById('audienceInput').value.trim(),
+    price: document.getElementById('priceInput').value.trim(),
+    features: document.getElementById('featuresInput').value.split(',').map(s => s.trim()).filter(Boolean),
+    pain_points: document.getElementById('painsInput').value.split(',').map(s => s.trim()).filter(Boolean),
+    keywords: document.getElementById('keywordsInput').value.split(',').map(s => s.trim()).filter(Boolean),
+  };
+  let r;
+  if (editPid) {
+    r = await api(`/api/agent/products/${editPid}`, 'PUT', productInfo);
+  } else {
+    r = await api('/api/agent/products', 'POST', { product_id: pid, product_info: productInfo });
+  }
+  if (r.success) { toast('产品已保存', 'success'); setTimeout(() => location.reload(), 1000); }
+  else { toast(r.error || '保存失败', 'error'); }
+}
+
+// 删除产品
+async function deleteProduct(pid) {
+  if (!confirm(`确定删除产品 ${pid}？`)) return;
+  const r = await api(`/api/agent/products/${pid}`, 'DELETE');
+  if (r.success) { toast('产品已删除', 'success'); setTimeout(() => location.reload(), 1000); }
+  else { toast(r.error || '删除失败', 'error'); }
+}
+
+// 关闭弹窗
+function closeModal() {
+  document.getElementById('productModal').style.display = 'none';
+}
+</script>
+{% endblock %}

@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}素材中台{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h1>📁 素材中台</h1>
+  <div class="topbar-actions">
+    <button class="btn btn-primary btn-sm" onclick="uploadAsset()">+ 上传素材</button>
+  </div>
+</div>
+<div class="content">
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">🔍 搜索 & 筛选</div>
+    </div>
+    <div style="display:flex;gap:12px">
+      <input type="text" id="searchInput" placeholder="搜索素材..." class="form-control" style="flex:1" oninput="searchAssets()">
+      <select id="typeFilter" class="form-control" style="width:auto" onchange="listAssets()">
+        <option value="">全部类型</option>
+        <option value="image">图片</option>
+        <option value="video">视频</option>
+        <option value="audio">音频</option>
+        <option value="document">文档</option>
+      </select>
+      <select id="tagFilter" class="form-control" style="width:auto" onchange="listAssets()"></select>
+    </div>
+  </div>
+  
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📂 素材列表</div>
+      </div>
+      <div id="assetsList"></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📋 素材详情</div>
+      </div>
+      <div id="assetDetail"></div>
+    </div>
+  </div>
+  
+  <div class="grid-3">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🏷️ 标签统计</div>
+      </div>
+      <div id="tagsStats"></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📊 类型统计</div>
+      </div>
+      <div id="typeStats"></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">🔥 热门素材</div>
+      </div>
+      <div id="topAssets"></div>
+    </div>
+  </div>
+</div>
+
+<div id="uploadModal" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px;width:400px;z-index:10000">
+  <h3 style="margin-bottom:16px">上传素材</h3>
+  <div class="form-group"><label>文件名</label><input type="text" id="uploadFilename" class="form-control"></div>
+  <div class="form-group"><label>类型</label>
+    <select id="uploadType" class="form-control">
+      <option value="image">图片</option>
+      <option value="video">视频</option>
+      <option value="audio">音频</option>
+      <option value="document">文档</option>
+    </select>
+  </div>
+  <div class="form-group"><label>大小 (KB)</label><input type="number" id="uploadSize" class="form-control"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+    <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+    <button class="btn btn-primary" onclick="confirmUpload()">上传</button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let currentAssetId = null;
+
+function showModal(id) { document.getElementById(id).style.display = 'block'; }
+function closeModal() { document.getElementById('uploadModal').style.display = 'none'; }
+
+async function listAssets() {
+  const type = document.getElementById('typeFilter').value;
+  const tag = document.getElementById('tagFilter').value;
+  const r = await api(`/api/asset-manager/assets${type?'?type='+type:''}${tag?'&tag='+tag:''}`);
+  if (!r.success) return;
+  document.getElementById('assetsList').innerHTML = `<table><thead><tr><th>文件名</th><th>类型</th><th>大小</th><th>标签</th><th>使用次数</th><th>操作</th></tr></thead><tbody>${
+    r.data.map(a => `<tr><td>${a.filename}</td><td>${getFileTypeIcon(a.file_type)}</td><td>${a.size_formatted}</td><td>${a.tags.map(t=>`<span class="badge badge-blue">${t}</span>`).join(' ')||'-'}</td><td>${a.usage_count}</td><td><button class="btn btn-secondary btn-sm" onclick="viewAsset('${a.asset_id}')">查看</button><button class="btn btn-danger btn-sm" onclick="deleteAsset('${a.asset_id}')">删除</button></td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+function getFileTypeIcon(type) {
+  const icons = {image: '🖼️', video: '🎬', audio: '🎵', document: '📄'};
+  return icons[type] || '📁';
+}
+
+async function searchAssets() {
+  const q = document.getElementById('searchInput').value;
+  if (!q) { listAssets(); return; }
+  const r = await api(`/api/asset-manager/search?q=${encodeURIComponent(q)}`);
+  if (!r.success) return;
+  document.getElementById('assetsList').innerHTML = `<table><thead><tr><th>文件名</th><th>类型</th><th>大小</th><th>标签</th><th>操作</th></tr></thead><tbody>${
+    r.data.map(a => `<tr><td>${a.filename}</td><td>${getFileTypeIcon(a.file_type)}</td><td>${a.size_formatted}</td><td>${a.tags.map(t=>`<span class="badge badge-blue">${t}</span>`).join(' ')||'-'}</td><td><button class="btn btn-secondary btn-sm" onclick="viewAsset('${a.asset_id}')">查看</button></td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+async function viewAsset(id) {
+  currentAssetId = id;
+  const r = await api(`/api/asset-manager/assets/${id}`);
+  if (!r.success) return;
+  const d = r.data;
+  document.getElementById('assetDetail').innerHTML = `
+    <div style="font-size:16px;font-weight:600;margin-bottom:12px">${d.filename}</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <span class="badge badge-blue">${d.file_type}</span>
+      <span class="badge badge-green">${d.size_formatted}</span>
+    </div>
+    <div style="margin-bottom:12px">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">描述</div>
+      <textarea class="form-control" id="assetDesc" placeholder="添加描述..." style="min-height:60px">${d.description}</textarea>
+    </div>
+    <div style="margin-bottom:12px">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">标签</div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">${d.tags.map(t=>`<span class="badge badge-blue">${t} <button onclick="removeTag('${id}','${t}')" style="background:none;border:none;color:var(--red);margin-left:4px">×</button></span>`).join(' ')||'无标签'}</div>
+      <div style="display:flex;gap:8px">
+        <input type="text" id="newTag" placeholder="输入标签..." class="form-control" style="flex:1">
+        <button class="btn btn-primary btn-sm" onclick="addTag()">添加</button>
+      </div>
+    </div>
+    <div style="font-size:11px;color:var(--muted);display:flex;gap:16px">
+      <span>创建时间：${d.created_at}</span>
+      <span>使用次数：${d.usage_count}</span>
+      <span>最后使用：${d.last_used_at||'未使用'}</span>
+    </div>
+  `;
+}
+
+async function uploadAsset() { showModal('uploadModal'); }
+
+async function confirmUpload() {
+  const filename = document.getElementById('uploadFilename').value;
+  const fileType = document.getElementById('uploadType').value;
+  const size = parseInt(document.getElementById('uploadSize').value) || 0;
+  const r = await api('/api/asset-manager/assets', 'POST', {filename, file_type: fileType, size: size * 1024});
+  if (r.success) {
+    toast('素材上传成功', 'success');
+    closeModal();
+    document.getElementById('uploadFilename').value = '';
+    document.getElementById('uploadSize').value = '';
+    listAssets();
+    loadTags();
+  } else {
+    toast(r.error, 'error');
+  }
+}
+
+async function deleteAsset(id) {
+  if (!confirm('确定删除该素材？')) return;
+  const r = await api(`/api/asset-manager/assets/${id}`, 'DELETE');
+  if (r.success) {
+    toast('素材已删除', 'success');
+    listAssets();
+    if (currentAssetId === id) document.getElementById('assetDetail').innerHTML = '';
+  }
+}
+
+async function addTag() {
+  if (!currentAssetId) return;
+  const tag = document.getElementById('newTag').value.trim();
+  if (!tag) return;
+  const r = await api(`/api/asset-manager/assets/${currentAssetId}/tags`, 'POST', {tag});
+  if (r.success) {
+    document.getElementById('newTag').value = '';
+    viewAsset(currentAssetId);
+    loadTags();
+  }
+}
+
+async function removeTag(assetId, tag) {
+  const r = await api(`/api/asset-manager/assets/${assetId}/tags/${tag}`, 'DELETE');
+  if (r.success) viewAsset(assetId);
+}
+
+async function loadTags() {
+  const r = await api('/api/asset-manager/tags');
+  if (!r.success) return;
+  const select = document.getElementById('tagFilter');
+  select.innerHTML = '<option value="">全部标签</option>' + r.data.tags.map(t => `<option value="${t}">${t}</option>`).join('');
+}
+
+async function loadStats() {
+  const r = await api('/api/asset-manager/stats');
+  if (!r.success) return;
+  const d = r.data;
+  
+  document.getElementById('typeStats').innerHTML = Object.entries(d.type_stats).map(([type, count]) => `
+    <div style="padding:8px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between">
+      <span>${getFileTypeIcon(type)} ${type}</span>
+      <span style="color:var(--accent)">${count}</span>
+    </div>
+  `).join('');
+  
+  document.getElementById('tagsStats').innerHTML = Object.entries(d.usage_stats).map(([tag, count]) => `
+    <div style="padding:8px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between">
+      <span>${tag}</span>
+      <span style="color:var(--green)">${count}</span>
+    </div>
+  `).join('');
+  
+  document.getElementById('topAssets').innerHTML = d.top_assets.map(a => `
+    <div style="padding:8px;border-bottom:1px solid var(--border)">
+      <div style="font-size:12px">${a.filename}</div>
+      <div style="font-size:11px;color:var(--muted)">使用 ${a.usage_count} 次</div>
+    </div>
+  `).join('');
+}
+
+listAssets();
+loadTags();
+loadStats();
+</script>
+{% endblock %}
